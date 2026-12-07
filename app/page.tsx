@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import Link from 'next/link';
 import { supabase, Product } from '@/lib/supabase';
 import {
   MessageCircle,
@@ -20,6 +21,8 @@ import {
   Star,
   ChevronLeft,
   ChevronRight,
+  Clock,
+  ShoppingBag,
 } from 'lucide-react';
 
 const CATEGORIES = ['All', 'Ethnic Wear', 'Streetwear', 'Festive Luxury', 'Casual'];
@@ -35,6 +38,7 @@ const SORT_OPTIONS = [
 type SortOption = (typeof SORT_OPTIONS)[number]['value'];
 
 const COPYRIGHT_YEAR = 2026;
+const AUTO_SCROLL_MS = 5000;
 
 const getUnsplashDirectUrl = (
   photoPageUrl: string,
@@ -55,9 +59,9 @@ const HERO_SLIDES = [
     ctaLabel: 'Explore All Outfits',
     targetCategory: 'All',
     photoPageUrl:
-      'https://unsplash.com/photos/clothes-displayed-on-racks-inside-a-store-window-5fdhWc1Vm1s',
+      'https://img.magnific.com/premium-vector/new-arrivals-collection-banner-with-fashion-apparel-shopping-bags_803054-1297.jpg?semt=ais_hybrid&w=740&q=80',
     image:
-      'https://images.unsplash.com/photo-1772570824145-e996a55204fb?auto=format&fit=crop&w=1400&q=80',
+      'https://img.magnific.com/premium-vector/new-arrivals-collection-banner-with-fashion-apparel-shopping-bags_803054-1297.jpg?semt=ais_hybrid&w=740&q=80',
   },
   {
     eyebrow: 'Tailored & Everyday Essentials',
@@ -67,10 +71,10 @@ const HERO_SLIDES = [
     ctaLabel: 'Browse Casual & Streetwear',
     targetCategory: 'Casual',
     photoPageUrl:
-      'https://m.media-amazon.com/images/I/81waLxTSi8L.jpg',
+      'https://static.vecteezy.com/system/resources/thumbnails/043/340/924/small_2x/3d-mega-sale-clothing-online-store-ads-banner-concept-poster-card-vector.jpg',
     image: getUnsplashDirectUrl(
-      'https://m.media-amazon.com/images/I/81waLxTSi8L.jpg',
-      'https://m.media-amazon.com/images/I/81waLxTSi8L.jpg'
+      'https://static.vecteezy.com/system/resources/thumbnails/043/340/924/small_2x/3d-mega-sale-clothing-online-store-ads-banner-concept-poster-card-vector.jpg',
+      'https://static.vecteezy.com/system/resources/thumbnails/043/340/924/small_2x/3d-mega-sale-clothing-online-store-ads-banner-concept-poster-card-vector.jpg'
     ),
   },
   {
@@ -81,10 +85,10 @@ const HERO_SLIDES = [
     ctaLabel: 'Shop Festive Luxury',
     targetCategory: 'Festive Luxury',
     photoPageUrl:
-      'http://thumbs.dreamstime.com/b/two-young-women-browsing-clothes-boutique-store-garments-racks-modern-fashionable-standing-next-to-organized-clothing-461776326.jpg',
+      'https://www.shutterstock.com/shutterstock/photos/2178163595/display_1500/stock-vector-ad-banner-template-for-kids-clothes-store-market-final-season-sale-discount-price-off-2178163595.jpg',
     image: getUnsplashDirectUrl(
-      'http://thumbs.dreamstime.com/b/two-young-women-browsing-clothes-boutique-store-garments-racks-modern-fashionable-standing-next-to-organized-clothing-461776326.jpg',
-      'http://thumbs.dreamstime.com/b/two-young-women-browsing-clothes-boutique-store-garments-racks-modern-fashionable-standing-next-to-organized-clothing-461776326.jpg'
+      'https://www.shutterstock.com/shutterstock/photos/2178163595/display_1500/stock-vector-ad-banner-template-for-kids-clothes-store-market-final-season-sale-discount-price-off-2178163595.jpg',
+      'https://www.shutterstock.com/shutterstock/photos/2178163595/display_1500/stock-vector-ad-banner-template-for-kids-clothes-store-market-final-season-sale-discount-price-off-2178163595.jpg'
     ),
   },
 ];
@@ -116,6 +120,39 @@ function InstagramIcon({ className = 'w-5 h-5' }: { className?: string }) {
   );
 }
 
+function ShoppingBagLoader() {
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      aria-label="Loading Baxi's Vastrawali collection"
+      className="min-h-screen bg-stone-50 text-stone-900 flex flex-col items-center justify-center px-6"
+    >
+      <div className="relative flex items-center justify-center w-24 h-24 rounded-2xl bg-white border border-stone-200 shadow-md">
+        <span className="absolute inset-0 rounded-2xl border-2 border-amber-500/40 animate-ping" />
+        <ShoppingBag className="w-11 h-11 text-amber-700 animate-bounce" />
+      </div>
+
+      <div className="mt-6 text-center">
+        <div className="inline-flex items-center gap-1.5 text-xs uppercase tracking-[0.25em] text-amber-800 font-semibold mb-1">
+          <Sparkles className="w-3.5 h-3.5 text-amber-600" />
+          <span>Baxi&apos;s Vastrawali</span>
+        </div>
+        <p className="font-serif text-xl font-bold text-stone-900">
+          Preparing Your Boutique Bag...
+        </p>
+        <p className="text-xs text-stone-500 mt-1">
+          Curating ethnic wear, streetwear &amp; festive picks
+        </p>
+      </div>
+
+      <div className="mt-5 w-44 h-1.5 bg-stone-200 rounded-full overflow-hidden">
+        <div className="h-full w-1/2 bg-amber-700 rounded-full animate-pulse" />
+      </div>
+    </div>
+  );
+}
+
 const getEffectivePrice = (product: Product) =>
   product.discount_price !== null && product.discount_price !== undefined
     ? product.discount_price
@@ -142,6 +179,7 @@ const getProductRating = (product: Product): { score: number; count: number } =>
 export default function Storefront() {
   const [products, setProducts] = useState<Product[]>([]);
   const [heroIdx, setHeroIdx] = useState(0);
+  const [isHeroPaused, setIsHeroPaused] = useState(false);
   const [selectedCategory, setSelectedCategory] = useState('All');
   const [onlyBestsellers, setOnlyBestsellers] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
@@ -166,6 +204,23 @@ export default function Storefront() {
     const timer = setTimeout(() => setCopiedSku(null), 2000);
     return () => clearTimeout(timer);
   }, [copiedSku]);
+
+  useEffect(() => {
+    if (
+      loading ||
+      isHeroPaused ||
+      activeProduct !== null ||
+      HERO_SLIDES.length <= 1
+    ) {
+      return;
+    }
+
+    const interval = setInterval(() => {
+      setHeroIdx((prev) => (prev + 1) % HERO_SLIDES.length);
+    }, AUTO_SCROLL_MS);
+
+    return () => clearInterval(interval);
+  }, [loading, isHeroPaused, activeProduct]);
 
   const prevSlide = () => {
     setHeroIdx((prev) => (prev - 1 + HERO_SLIDES.length) % HERO_SLIDES.length);
@@ -261,6 +316,10 @@ export default function Storefront() {
     );
   };
 
+  if (loading) {
+    return <ShoppingBagLoader />;
+  }
+
   const normalizedQuery = searchQuery.trim().toLowerCase();
 
   const filteredAndSortedProducts = products
@@ -301,19 +360,32 @@ export default function Storefront() {
 
   return (
     <div className="min-h-screen bg-stone-50 text-stone-900 flex flex-col">
+      {/* Header */}
       <header className="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-stone-200">
-        <div className="max-w-7xl mx-auto px-4 py-4 flex items-center justify-between">
-          <div className="flex items-center gap-2">
+        <div className="max-w-7xl mx-auto px-4 py-4 flex items-center justify-between gap-4">
+          <Link href="/" className="flex items-center gap-2 shrink-0">
             <Sparkles className="w-6 h-6 text-amber-700" />
             <span className="text-2xl font-serif font-bold tracking-tight text-stone-900">
               Baxi&apos;s Vastrawali
             </span>
-          </div>
+          </Link>
 
-          <div className="flex items-center gap-4">
-            <span className="text-xs uppercase tracking-widest text-stone-500 hidden md:block">
-              Curated Ethnic • Streetwear • Festive
-            </span>
+          <nav
+            aria-label="Primary Navigation"
+            className="hidden md:flex items-center gap-6 text-sm font-medium text-stone-600"
+          >
+            <a href="#catalog-grid" className="hover:text-stone-900 transition">
+              Collections
+            </a>
+            <Link href="/about" className="hover:text-stone-900 transition">
+              About Us
+            </Link>
+            <Link href="/terms" className="hover:text-stone-900 transition">
+              Terms &amp; Conditions
+            </Link>
+          </nav>
+
+          <div className="flex items-center gap-3">
             <a
               href={instagramUrl}
               target="_blank"
@@ -332,6 +404,7 @@ export default function Storefront() {
           </div>
         </div>
 
+        {/* Category Filter Tabs */}
         <div id="catalog" className="max-w-7xl mx-auto px-4 pb-3 flex gap-2 overflow-x-auto">
           <button
             type="button"
@@ -362,9 +435,11 @@ export default function Storefront() {
         </div>
       </header>
 
-      {/* Hero Carousel */}
+      {/* Auto-Scrolling Hero Carousel */}
       <section
         aria-label="Featured Collections Carousel"
+        onMouseEnter={() => setIsHeroPaused(true)}
+        onMouseLeave={() => setIsHeroPaused(false)}
         className="relative bg-stone-950 text-stone-100 overflow-hidden"
       >
         <div className="relative h-[420px] sm:h-[500px] w-full">
@@ -432,6 +507,7 @@ export default function Storefront() {
         </div>
       </section>
 
+      {/* Trust Strip */}
       <div className="bg-white border-b border-stone-200">
         <div className="max-w-7xl mx-auto px-4 py-3 grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs text-stone-600 text-center">
           <div className="flex items-center justify-center gap-2">
@@ -444,11 +520,12 @@ export default function Storefront() {
           </div>
           <div className="flex items-center justify-center gap-2">
             <Truck className="w-4 h-4 text-amber-700" />
-            <span>Pan-India Shipping &amp; Easy Size Assistance</span>
+            <span>Pan-India Shipping &amp; Tilakwadi Store Pickup</span>
           </div>
         </div>
       </div>
 
+      {/* Search, Sort & Product Grid */}
       <main id="catalog-grid" className="max-w-7xl mx-auto px-4 py-10 flex-1 w-full">
         <div className="mb-8 flex flex-col sm:flex-row gap-3 items-stretch sm:items-center justify-between">
           <div className="relative flex-1 max-w-md">
@@ -474,12 +551,10 @@ export default function Storefront() {
           </div>
 
           <div className="flex items-center justify-between sm:justify-end gap-3">
-            {!loading && (
-              <span className="text-xs text-stone-500">
-                {filteredAndSortedProducts.length}{' '}
-                {filteredAndSortedProducts.length === 1 ? 'outfit' : 'outfits'}
-              </span>
-            )}
+            <span className="text-xs text-stone-500">
+              {filteredAndSortedProducts.length}{' '}
+              {filteredAndSortedProducts.length === 1 ? 'outfit' : 'outfits'}
+            </span>
             <label className="flex items-center gap-2 bg-white border border-stone-300 rounded-xl px-3 py-2 text-sm text-stone-700">
               <ArrowUpDown className="w-4 h-4 text-stone-500 shrink-0" />
               <span className="sr-only">Sort products</span>
@@ -499,9 +574,7 @@ export default function Storefront() {
           </div>
         </div>
 
-        {loading ? (
-          <p className="text-center text-stone-500 py-20">Loading collection...</p>
-        ) : filteredAndSortedProducts.length === 0 ? (
+        {filteredAndSortedProducts.length === 0 ? (
           <div className="text-center py-16 bg-white rounded-2xl border border-stone-200 px-4">
             <p className="text-stone-600 font-medium">
               No outfits match your current search or filter.
@@ -604,6 +677,7 @@ export default function Storefront() {
         )}
       </main>
 
+      {/* Product Detail Modal */}
       {activeProduct && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl max-w-3xl w-full max-h-[90vh] overflow-y-auto grid grid-cols-1 md:grid-cols-2 relative shadow-2xl">
@@ -818,8 +892,9 @@ export default function Storefront() {
         </div>
       )}
 
+      {/* Professional Footer with Links to /about and /terms */}
       <footer className="bg-stone-900 text-stone-300 border-t border-stone-800 mt-12">
-        <div className="max-w-7xl mx-auto px-4 py-12 grid grid-cols-1 md:grid-cols-3 gap-8">
+        <div className="max-w-7xl mx-auto px-4 py-12 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-8">
           <div>
             <div className="flex items-center gap-2 text-white mb-3">
               <Sparkles className="w-5 h-5 text-amber-400" />
@@ -829,7 +904,7 @@ export default function Storefront() {
             </div>
             <p className="text-sm text-stone-400 leading-relaxed">
               Celebrating heritage textiles, festive silhouettes, and modern everyday
-              streetwear. Curated with care and delivered directly to your doorstep.
+              streetwear in Tilakwadi, Belagavi.
             </p>
             <div className="flex items-center gap-3 mt-5">
               <a
@@ -857,8 +932,11 @@ export default function Storefront() {
               {CATEGORIES.filter((c) => c !== 'All').map((cat) => (
                 <li key={cat}>
                   <a
-                    href="#catalog"
-                    onClick={() => setSelectedCategory(cat)}
+                    href="#catalog-grid"
+                    onClick={() => {
+                      setSelectedCategory(cat);
+                      setOnlyBestsellers(false);
+                    }}
                     className="hover:text-amber-400 transition"
                   >
                     {cat}
@@ -870,30 +948,69 @@ export default function Storefront() {
 
           <div>
             <h3 className="text-white font-semibold text-sm uppercase tracking-wider mb-3">
-              Customer Care &amp; Orders
+              Information &amp; Policies
+            </h3>
+            <ul className="space-y-2 text-sm text-stone-400">
+              <li>
+                <Link href="/about" className="hover:text-amber-400 transition">
+                  About Us &amp; Store Location
+                </Link>
+              </li>
+              <li>
+                <Link href="/terms" className="hover:text-amber-400 transition">
+                  Terms &amp; Conditions
+                </Link>
+              </li>
+              <li className="flex items-center gap-2 pt-1 text-stone-400">
+                <RefreshCw className="w-4 h-4 text-amber-400 shrink-0" />
+                <span>7-Day Easy Size Exchange</span>
+              </li>
+            </ul>
+          </div>
+
+          <div>
+            <h3 className="text-white font-semibold text-sm uppercase tracking-wider mb-3">
+              Visit &amp; Contact
             </h3>
             <ul className="space-y-2.5 text-sm text-stone-400">
+              <li className="flex items-start gap-2">
+                <MapPin className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+                <span>
+                  RGP3+H9G, Budhwar Peth, Tilakwadi, Belagavi, Karnataka 590006
+                </span>
+              </li>
               <li className="flex items-center gap-2">
                 <Phone className="w-4 h-4 text-amber-400 shrink-0" />
-                <span>WhatsApp Support: +{whatsappNumber}</span>
+                <a href="tel:08312423878" className="hover:text-white transition">
+                  0831 242 3878
+                </a>
               </li>
               <li className="flex items-center gap-2">
-                <RefreshCw className="w-4 h-4 text-amber-400 shrink-0" />
-                <span>7-Day Easy Size Exchange (Unworn with tags)</span>
-              </li>
-              <li className="flex items-center gap-2">
-                <MapPin className="w-4 h-4 text-amber-400 shrink-0" />
-                <span>Shipping Across India • Mon–Sat, 10 AM – 8 PM</span>
+                <Clock className="w-4 h-4 text-amber-400 shrink-0" />
+                <span>Wed–Mon: 10 AM – 8:30 PM (Tue Closed)</span>
               </li>
             </ul>
           </div>
         </div>
 
-        <div className="border-t border-stone-800 py-4 px-4 text-center text-xs text-stone-500">
-          © {COPYRIGHT_YEAR} Baxi&apos;s Vastrawali. All rights reserved.
+        <div className="border-t border-stone-800 py-4 px-4">
+          <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-stone-500">
+            <span>
+              © {COPYRIGHT_YEAR} Baxi&apos;s Vastrawali, Belagavi. All rights reserved.
+            </span>
+            <div className="flex items-center gap-5">
+              <Link href="/about" className="hover:text-stone-300 transition">
+                About Us
+              </Link>
+              <Link href="/terms" className="hover:text-stone-300 transition">
+                Terms &amp; Conditions
+              </Link>
+            </div>
+          </div>
         </div>
       </footer>
 
+      {/* Floating WhatsApp Quick-Chat Button */}
       <button
         onClick={openGeneralWhatsApp}
         aria-label="Chat on WhatsApp"
