@@ -594,7 +594,7 @@ export default function Storefront() {
             )}
           </div>
         ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-8">
+          <div className="grid grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-6 lg:gap-8">
             {filteredAndSortedProducts.map((product) => {
               const rating = getProductRating(product);
 
@@ -602,7 +602,7 @@ export default function Storefront() {
                 <div
                   key={product.id}
                   onClick={() => openProductModal(product)}
-                  className="group bg-white rounded-2xl overflow-hidden border border-stone-200 shadow-sm hover:shadow-md transition cursor-pointer flex flex-col"
+                  className="group bg-white rounded-xl sm:rounded-2xl overflow-hidden border border-stone-200 shadow-sm hover:shadow-md transition cursor-pointer flex flex-col"
                 >
                   <div className="relative aspect-[3/4] bg-stone-200 overflow-hidden">
                     <img
@@ -610,63 +610,65 @@ export default function Storefront() {
                       alt={product.name}
                       className="w-full h-full object-cover group-hover:scale-105 transition duration-500"
                     />
-                    <div className="absolute top-3 left-3 flex flex-wrap gap-1.5">
-                      <span className="bg-white/90 backdrop-blur px-3 py-1 rounded-full text-xs font-medium text-stone-800">
+                    <div className="absolute top-2 left-2 sm:top-3 sm:left-3 flex flex-wrap gap-1 sm:gap-1.5 pr-2">
+                      <span className="bg-white/90 backdrop-blur px-2 py-0.5 sm:px-3 sm:py-1 rounded-full text-[10px] sm:text-xs font-medium text-stone-800">
                         {product.category}
                       </span>
                       {product.is_featured && (
-                        <span className="inline-flex items-center gap-1 bg-amber-600 text-white px-2.5 py-1 rounded-full text-xs font-semibold shadow-sm">
-                          <Award className="w-3.5 h-3.5" /> Bestseller
+                        <span className="inline-flex items-center gap-1 bg-amber-600 text-white px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-full text-[10px] sm:text-xs font-semibold shadow-sm">
+                          <Award className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
+                          <span>Bestseller</span>
                         </span>
                       )}
                     </div>
                     {!product.in_stock && (
                       <div className="absolute inset-0 bg-black/50 flex items-center justify-center">
-                        <span className="bg-red-600 text-white px-4 py-1 rounded-full text-sm font-semibold">
+                        <span className="bg-red-600 text-white px-3 py-1 sm:px-4 rounded-full text-xs sm:text-sm font-semibold">
                           Sold Out
                         </span>
                       </div>
                     )}
                   </div>
 
-                  <div className="p-5 flex-1 flex flex-col justify-between">
+                  <div className="p-3 sm:p-5 flex-1 flex flex-col justify-between">
                     <div>
-                      <div className="flex items-center justify-between gap-2 mb-1">
-                        <span className="text-[11px] font-mono text-stone-400">
+                      <div className="flex items-center justify-between gap-1 mb-1">
+                        <span className="text-[10px] sm:text-[11px] font-mono text-stone-400">
                           {product.sku}
                         </span>
                         <div
                           aria-label={`Rated ${rating.score} out of 5 from ${rating.count} reviews`}
-                          className="inline-flex items-center gap-1 text-xs font-semibold text-stone-800 bg-amber-50 border border-amber-200/80 px-2 py-0.5 rounded-full"
+                          className="inline-flex items-center gap-0.5 sm:gap-1 text-[10px] sm:text-xs font-semibold text-stone-800 bg-amber-50 border border-amber-200/80 px-1.5 sm:px-2 py-0.5 rounded-full"
                         >
-                          <Star className="w-3.5 h-3.5 fill-amber-500 text-amber-500" />
+                          <Star className="w-3 h-3 sm:w-3.5 sm:h-3.5 fill-amber-500 text-amber-500" />
                           <span>{rating.score.toFixed(1)}</span>
-                          <span className="text-stone-400 font-normal">
+                          <span className="hidden sm:inline text-stone-400 font-normal">
                             ({rating.count})
                           </span>
                         </div>
                       </div>
-                      <h2 className="font-serif text-xl font-bold text-stone-900">
+                      <h2 className="font-serif text-sm sm:text-xl font-bold text-stone-900 line-clamp-2 sm:line-clamp-1 leading-snug">
                         {product.name}
                       </h2>
-                      <p className="text-sm text-stone-500 line-clamp-1 mt-0.5">
+                      <p className="text-xs sm:text-sm text-stone-500 line-clamp-1 mt-0.5">
                         {product.title}
                       </p>
                     </div>
 
-                    <div className="mt-4 pt-3 border-t border-stone-100 flex items-center justify-between">
-                      <div className="flex items-baseline gap-2">
-                        <span className="text-lg font-bold text-stone-900">
+                    <div className="mt-3 sm:mt-4 pt-2.5 sm:pt-3 border-t border-stone-100 flex flex-wrap items-center justify-between gap-1.5">
+                      <div className="flex items-baseline gap-1.5 sm:gap-2">
+                        <span className="text-sm sm:text-lg font-bold text-stone-900">
                           ₹{getEffectivePrice(product).toLocaleString('en-IN')}
                         </span>
                         {product.discount_price && (
-                          <span className="text-sm text-stone-400 line-through">
+                          <span className="text-[11px] sm:text-sm text-stone-400 line-through">
                             ₹{product.price.toLocaleString('en-IN')}
                           </span>
                         )}
                       </div>
-                      <span className="text-xs font-medium text-amber-800 bg-amber-50 px-2.5 py-1 rounded-md">
-                        Select Options →
+                      <span className="text-[11px] sm:text-xs font-medium text-amber-800 bg-amber-50 px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-md">
+                        <span className="sm:hidden">View →</span>
+                        <span className="hidden sm:inline">Select Options →</span>
                       </span>
                     </div>
                   </div>
