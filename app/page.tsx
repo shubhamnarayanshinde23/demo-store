@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { supabase, Product } from '@/lib/supabase';
+import TryOnModal from '@/components/TryOnModal';
 import {
   Search,
   ShoppingBag,
@@ -16,6 +17,7 @@ import {
   Phone,
   Check,
   SlidersHorizontal,
+  Sparkles,
 } from 'lucide-react';
 
 function InstagramIcon({ className = 'w-4 h-4' }: { className?: string }) {
@@ -208,13 +210,14 @@ export default function Storefront() {
     'featured' | 'newest' | 'price-asc' | 'price-desc'
   >('featured');
 
-  // Product Modal State
+  // Product Modal & Session-Only AI Try-On State
   const [activeProduct, setActiveProduct] = useState<Product | null>(null);
+  const [tryOnProduct, setTryOnProduct] = useState<Product | null>(null);
   const [activeImageIdx, setActiveImageIdx] = useState(0);
   const [selectedSize, setSelectedSize] = useState('');
   const [selectedColor, setSelectedColor] = useState('');
 
-  // Shopping Bag Drawer State (hydrated immediately on client mount)
+  // Shopping Bag Drawer State + localStorage Persistence
   const [cart, setCart] = useState<CartItem[]>([]);
   const [isCartOpen, setIsCartOpen] = useState(false);
   const isCartHydrated = useRef(false);
@@ -861,21 +864,35 @@ export default function Storefront() {
                       </p>
                     </div>
 
-                    <div className="mt-3 sm:mt-4 pt-2.5 sm:pt-3 border-t border-stone-100 flex flex-wrap items-center justify-between gap-1.5">
-                      <div className="flex items-baseline gap-1.5 sm:gap-2">
-                        <span className="text-sm sm:text-lg font-bold text-stone-900">
-                          ₹{getEffectivePrice(product).toLocaleString('en-IN')}
-                        </span>
-                        {product.discount_price && (
-                          <span className="text-[11px] sm:text-sm text-stone-400 line-through">
-                            ₹{product.price.toLocaleString('en-IN')}
+                    <div className="mt-3 sm:mt-4 pt-2.5 sm:pt-3 border-t border-stone-100 space-y-2">
+                      <div className="flex items-baseline justify-between gap-1.5">
+                        <div className="flex items-baseline gap-1.5 sm:gap-2">
+                          <span className="text-sm sm:text-lg font-bold text-stone-900">
+                            ₹{getEffectivePrice(product).toLocaleString('en-IN')}
                           </span>
-                        )}
+                          {product.discount_price && (
+                            <span className="text-[11px] sm:text-sm text-stone-400 line-through">
+                              ₹{product.price.toLocaleString('en-IN')}
+                            </span>
+                          )}
+                        </div>
+                        <span className="text-[11px] sm:text-xs font-medium text-stone-500">
+                          <span className="sm:hidden">View →</span>
+                          <span className="hidden sm:inline">Options →</span>
+                        </span>
                       </div>
-                      <span className="text-[11px] sm:text-xs font-medium text-amber-800 bg-amber-50 px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-md">
-                        <span className="sm:hidden">View →</span>
-                        <span className="hidden sm:inline">Select Options →</span>
-                      </span>
+
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setTryOnProduct(product);
+                        }}
+                        className="w-full inline-flex items-center justify-center gap-1.5 text-[11px] sm:text-xs font-semibold text-stone-900 bg-amber-100 hover:bg-amber-200 border border-amber-300 py-1.5 px-2.5 rounded-lg transition cursor-pointer"
+                      >
+                        <Sparkles className="w-3.5 h-3.5 text-amber-700 shrink-0" />
+                        <span>Try on Me</span>
+                      </button>
                     </div>
                   </div>
                 </div>
@@ -978,6 +995,24 @@ export default function Storefront() {
           <span>Chat with Us</span>
         </a>
       </div>
+
+      {/* Session-Only AI Try-On Modal */}
+      <TryOnModal
+        product={tryOnProduct}
+        onClose={() => setTryOnProduct(null)}
+        onAddToBag={(prod) =>
+          addToCart(prod, prod.sizes[0] || '', prod.colors[0] || '')
+        }
+        whatsappUrl={
+          tryOnProduct
+            ? buildSingleProductWhatsAppUrl(
+                tryOnProduct,
+                tryOnProduct.sizes[0] || '',
+                tryOnProduct.colors[0] || ''
+              )
+            : '#'
+        }
+      />
 
       {/* Product Detail Modal */}
       {activeProduct && (
@@ -1124,6 +1159,19 @@ export default function Storefront() {
 
               {/* CTA Buttons */}
               <div className="space-y-2.5 pt-3 border-t border-stone-200">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = activeProduct;
+                    setActiveProduct(null);
+                    setTryOnProduct(target);
+                  }}
+                  className="w-full inline-flex items-center justify-center gap-2 bg-amber-100 hover:bg-amber-200 text-stone-900 border border-amber-300 font-semibold py-2.5 rounded-xl text-sm transition cursor-pointer"
+                >
+                  <Sparkles className="w-4 h-4 text-amber-700" />
+                  <span>Try on Me with AI</span>
+                </button>
+
                 {activeProduct.in_stock ? (
                   <>
                     <a
