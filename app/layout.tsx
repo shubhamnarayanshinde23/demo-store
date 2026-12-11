@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
+import ShoppingBagLoader from '@/components/ShoppingBagLoader';
+
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -13,17 +15,22 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Baxis Vastrawali",
-  description: "At Baxi's Vastrawali, we believe great clothing should feel as good as it looks. Every saree, festive ensemble, kurta set, and casual staple in our collection is selected for fabric authenticity, fine craftsmanship, and lasting comfort.",
+  title: "Baxi's Vastrawali — Belagavi Boutique",
+  description:
+    "Curated ethnic wear, festive luxury, and everyday apparel in Belagavi. Order online via WhatsApp.",
 };
 
-export default function RootLayout({ children }: LayoutProps<"/">) {
+export default function RootLayout({
+  children,
+}: Readonly<{
+  children: React.ReactNode;
+}>) {
   return (
-    <html
-      lang="en"
-      className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
-    >
-      <body className="min-h-full flex flex-col" suppressHydrationWarning>{children}</body>
+    <html lang="en">
+      <body className="antialiased bg-stone-50 text-stone-900">
+        <ShoppingBagLoader />
+        {children}
+      </body>
     </html>
   );
 }
