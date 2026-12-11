@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 
 const MAX_FILE_BYTES = 6 * 1024 * 1024; // 6 MB limit
-const RATE_LIMIT_WINDOW_MS = 10 * 60 * 1000; // 10 minutes
-const MAX_REQUESTS_PER_WINDOW = 5; // Max 5 try-on requests per IP every 10 minutes
+const RATE_LIMIT_WINDOW_MS = 48 * 60 * 60 * 1000; // 48 hours
+const MAX_REQUESTS_PER_WINDOW = 4; // Max 4 try-on generations per IP every 48 hours
 
 const SUPPORTED_IMAGE_TYPES = new Set([
   'image/jpeg',
@@ -38,6 +38,7 @@ function checkRateLimit(
 ): {
   allowed: boolean;
   retryAfterSeconds: number;
+  retryAfterHours: number;
 } {
   const windowStart = now - RATE_LIMIT_WINDOW_MS;
   const recentTimestamps = (ipRequestTimestamps.get(ip) || []).filter(
@@ -50,17 +51,23 @@ function checkRateLimit(
       1000,
       oldestInWindow + RATE_LIMIT_WINDOW_MS - now
     );
+    const retryAfterSeconds = Math.ceil(retryAfterMs / 1000);
+    const retryAfterHours = Math.max(
+      1,
+      Math.ceil(retryAfterSeconds / 3600)
+    );
     ipRequestTimestamps.set(ip, recentTimestamps);
     return {
       allowed: false,
-      retryAfterSeconds: Math.ceil(retryAfterMs / 1000),
+      retryAfterSeconds,
+      retryAfterHours,
     };
   }
 
   recentTimestamps.push(now);
   ipRequestTimestamps.set(ip, recentTimestamps);
 
-  if (ipRequestTimestamps.size > 500) {
+  if (ipRequestTimestamps.size > 1000) {
     for (const [key, timestamps] of ipRequestTimestamps.entries()) {
       const valid = timestamps.filter((ts) => ts > windowStart);
       if (valid.length === 0) {
@@ -71,7 +78,7 @@ function checkRateLimit(
     }
   }
 
-  return { allowed: true, retryAfterSeconds: 0 };
+  return { allowed: true, retryAfterSeconds: 0, retryAfterHours: 0 };
 }
 
 function normalizeMimeType(rawMime: string, urlOrName: string): string {
@@ -174,7 +181,9 @@ export async function POST(req: NextRequest) {
   if (!rateCheck.allowed) {
     return NextResponse.json(
       {
-        error: `You have reached the AI Try-On limit (${MAX_REQUESTS_PER_WINDOW} previews per 10 minutes). Please wait ${rateCheck.retryAfterSeconds} seconds and try again.`,
+        error: `You have reached the AI Try-On limit of ${MAX_REQUESTS_PER_WINDOW} generations per 48 hours. Please try again in about ${rateCheck.retryAfterHours} hour(s).`,
+        retryAfterSeconds: rateCheck.retryAfterSeconds,
+        retryAfterHours: rateCheck.retryAfterHours,
       },
       {
         status: 429,
@@ -267,7 +276,6 @@ export async function POST(req: NextRequest) {
     );
     let outfitBytes = await outfitRes.arrayBuffer();
 
-    // Automatically transcode AVIF outfit images to JPEG in memory if supported
     if (normalizedOutfitMime === 'image/avif') {
       const converted = await convertAvifBufferToJpegInMemory(outfitBytes);
       if (converted) {
