@@ -11,6 +11,7 @@ import {
   ShoppingBag,
   MessageCircle,
   Cpu,
+  Download,
 } from 'lucide-react';
 
 type TryOnModalProps = {
@@ -19,6 +20,30 @@ type TryOnModalProps = {
   onAddToBag: (product: Product) => void;
   whatsappUrl: string;
 };
+
+type CloudflareModelOption = {
+  id: string;
+  label: string;
+};
+
+const CLOUDFLARE_MODELS: CloudflareModelOption[] = [
+  {
+    id: 'google/nano-banana-3',
+    label: 'Google Nano Banana 3 (Multi-Image Edit)',
+  },
+  {
+    id: 'black-forest-labs/flux-2-klein-4b',
+    label: 'FLUX.2 Klein 4B (Fast)',
+  },
+  {
+    id: '@cf/black-forest-labs/flux-2-klein-9b',
+    label: 'FLUX.2 Klein 9B (Balanced)',
+  },
+  {
+    id: 'black-forest-labs/flux-3.1-image',
+    label: 'FLUX 3.1 Image',
+  },
+];
 
 const MAX_DIMENSION = 1280;
 const TARGET_MAX_BYTES = Math.floor(5.5 * 1024 * 1024); // Stay safely under 6 MB server cap
@@ -45,7 +70,6 @@ async function resizeImageForUpload(file: File): Promise<File> {
   const largestSide = Math.max(img.naturalWidth || 1, img.naturalHeight || 1);
   const scale = largestSide > MAX_DIMENSION ? MAX_DIMENSION / largestSide : 1;
 
-  // Skip re-encoding if already small and well within size limit
   if (scale === 1 && file.size <= TARGET_MAX_BYTES) {
     return file;
   }
@@ -87,18 +111,31 @@ async function resizeImageForUpload(file: File): Promise<File> {
   return file;
 }
 
+function buildDownloadFilename(product: Product): string {
+  const rawSlug = (product.sku || product.name || 'tryon')
+    .toLowerCase()
+    .replace(/[^a-z0-9-]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+  return `baxis-vastrawali-${rawSlug || 'tryon'}.png`;
+}
+
 export default function TryOnModal({
   product,
   onClose,
   onAddToBag,
   whatsappUrl,
 }: TryOnModalProps) {
+  const [selectedModel, setSelectedModel] = useState<string>(
+    CLOUDFLARE_MODELS[0].id
+  );
+  const [resolution, setResolution] = useState<'1K' | '2K'>('1K');
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [localPreviewUrl, setLocalPreviewUrl] = useState<string>('');
   const [aiResultUrl, setAiResultUrl] = useState<string>('');
   const [modelUsed, setModelUsed] = useState<string>('');
   const [preparingPhoto, setPreparingPhoto] = useState(false);
   const [generating, setGenerating] = useState(false);
+  const [downloading, setDownloading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
 
   // Revoke temporary object URL when preview URL changes or unmounts
@@ -117,6 +154,7 @@ export default function TryOnModal({
     setErrorMsg('');
     setPreparingPhoto(false);
     setGenerating(false);
+    setDownloading(false);
   }, [product]);
 
   if (!product) return null;
@@ -155,6 +193,8 @@ export default function TryOnModal({
       formData.append('productImageUrl', product.images[0] || '');
       formData.append('productName', product.name);
       formData.append('productCategory', product.category);
+      formData.append('model', selectedModel);
+      formData.append('resolution', resolution);
 
       const res = await fetch('/api/try-on', {
         method: 'POST',
@@ -176,6 +216,33 @@ export default function TryOnModal({
     }
   }
 
+  async function handleDownloadPreview() {
+    if (!aiResultUrl || !product || downloading) return;
+    setDownloading(true);
+    setErrorMsg('');
+
+    try {
+      const response = await fetch(aiResultUrl);
+      const blob = await response.blob();
+      const blobUrl = URL.createObjectURL(blob);
+
+      const link = document.createElement('a');
+      link.href = blobUrl;
+      link.download = buildDownloadFilename(product);
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+
+      window.setTimeout(() => {
+        URL.revokeObjectURL(blobUrl);
+      }, 1000);
+    } catch {
+      setErrorMsg('Could not download the preview image. Please try again.');
+    } finally {
+      setDownloading(false);
+    }
+  }
+
   function handleCloseAndWipe() {
     if (localPreviewUrl) URL.revokeObjectURL(localPreviewUrl);
     setSelectedFile(null);
@@ -183,6 +250,7 @@ export default function TryOnModal({
     setAiResultUrl('');
     setModelUsed('');
     setErrorMsg('');
+    setDownloading(false);
     onClose();
   }
 
@@ -224,6 +292,40 @@ export default function TryOnModal({
             browser, processed temporarily in memory, and never saved. Closing
             this window clears everything immediately.
           </span>
+        </div>
+
+        {/* Model & Resolution Controls */}
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 bg-stone-50 p-3 rounded-xl border border-stone-200">
+          <div className="sm:col-span-2">
+            <label className="block text-[11px] font-bold uppercase text-stone-500 mb-1">
+              Cloudflare AI Model
+            </label>
+            <select
+              value={selectedModel}
+              onChange={(e) => setSelectedModel(e.target.value)}
+              className="w-full rounded-lg border border-stone-300 bg-white px-2.5 py-2 text-xs sm:text-sm font-medium text-stone-800"
+            >
+              {CLOUDFLARE_MODELS.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.label}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-[11px] font-bold uppercase text-stone-500 mb-1">
+              Resolution
+            </label>
+            <select
+              value={resolution}
+              onChange={(e) => setResolution(e.target.value as '1K' | '2K')}
+              className="w-full rounded-lg border border-stone-300 bg-white px-2.5 py-2 text-xs sm:text-sm font-medium text-stone-800"
+            >
+              <option value="1K">1K (Fast)</option>
+              <option value="2K">2K (Detailed)</option>
+            </select>
+          </div>
         </div>
 
         {/* Comparison Grid */}
@@ -341,29 +443,45 @@ export default function TryOnModal({
           </button>
         </div>
 
-        {/* Post-Try-On Shopping Actions */}
-        {aiResultUrl && product.in_stock && (
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-3 border-t border-stone-200">
+        {/* Post-Try-On Shopping & Download Actions */}
+        {aiResultUrl && (
+          <div className="space-y-2.5 pt-3 border-t border-stone-200">
             <button
               type="button"
-              onClick={() => {
-                handleCloseAndWipe();
-                onAddToBag(product);
-              }}
-              className="inline-flex items-center justify-center gap-2 bg-stone-900 hover:bg-stone-800 text-white font-semibold py-2.5 rounded-xl text-xs sm:text-sm cursor-pointer"
+              disabled={downloading}
+              onClick={handleDownloadPreview}
+              className="w-full inline-flex items-center justify-center gap-2 border border-stone-300 hover:bg-stone-100 disabled:opacity-50 text-stone-800 font-semibold py-2.5 px-4 rounded-xl text-xs sm:text-sm transition cursor-pointer"
             >
-              <ShoppingBag className="w-4 h-4 text-amber-400" />
-              <span>Add to Shopping Bag</span>
+              <Download className="w-4 h-4 text-amber-700" />
+              <span>
+                {downloading ? 'Preparing Download...' : 'Download Preview'}
+              </span>
             </button>
-            <a
-              href={whatsappUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center justify-center gap-2 bg-emerald-600 hover:bg-emerald-500 text-white font-semibold py-2.5 rounded-xl text-xs sm:text-sm"
-            >
-              <MessageCircle className="w-4 h-4" />
-              <span>Order on WhatsApp</span>
-            </a>
+
+            {product.in_stock && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    handleCloseAndWipe();
+                    onAddToBag(product);
+                  }}
+                  className="inline-flex items-center justify-center gap-2 bg-stone-900 hover:bg-stone-800 text-white font-semibold py-2.5 rounded-xl text-xs sm:text-sm cursor-pointer"
+                >
+                  <ShoppingBag className="w-4 h-4 text-amber-400" />
+                  <span>Add to Shopping Bag</span>
+                </button>
+                <a
+                  href={whatsappUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center justify-center gap-2 bg-emerald-600 hover:bg-emerald-500 text-white font-semibold py-2.5 rounded-xl text-xs sm:text-sm"
+                >
+                  <MessageCircle className="w-4 h-4" />
+                  <span>Order on WhatsApp</span>
+                </a>
+              </div>
+            )}
           </div>
         )}
       </div>

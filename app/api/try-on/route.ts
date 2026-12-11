@@ -10,6 +10,13 @@ const SUPPORTED_IMAGE_TYPES = new Set([
   'image/webp',
 ]);
 
+const ALLOWED_MODELS = new Set([
+  'google/nano-banana-3',
+  'black-forest-labs/flux-2-klein-4b',
+  '@cf/black-forest-labs/flux-2-klein-9b',
+  'black-forest-labs/flux-3.1-image',
+]);
+
 const ipRequestTimestamps = new Map<string, number[]>();
 
 function getClientIp(req: NextRequest): string {
@@ -53,7 +60,6 @@ function checkRateLimit(
   recentTimestamps.push(now);
   ipRequestTimestamps.set(ip, recentTimestamps);
 
-  // Periodically prune stale IP entries so the Map stays bounded
   if (ipRequestTimestamps.size > 500) {
     for (const [key, timestamps] of ipRequestTimestamps.entries()) {
       const valid = timestamps.filter((ts) => ts > windowStart);
@@ -90,16 +96,75 @@ function extensionForMime(mime: string): string {
   return 'jpg';
 }
 
-function getCandidateModels(): string[] {
-  const configured = (process.env.OPENAI_TRYON_MODEL || '').trim();
+async function convertAvifBufferToJpegInMemory(
+  avifBuffer: ArrayBuffer
+): Promise<{ bytes: ArrayBuffer; mimeType: 'image/jpeg' } | null> {
+  try {
+    const sharpModule = await import('sharp');
+    const sharpFn = sharpModule.default;
+    const jpegBuf = await sharpFn(Buffer.from(avifBuffer))
+      .jpeg({ quality: 88 })
+      .toBuffer();
+
+    const arrayBuffer = jpegBuf.buffer.slice(
+      jpegBuf.byteOffset,
+      jpegBuf.byteOffset + jpegBuf.byteLength
+    );
+
+    return {
+      bytes: arrayBuffer,
+      mimeType: 'image/jpeg',
+    };
+  } catch {
+    return null;
+  }
+}
+
+function getCandidateModels(requestedModel: string): string[] {
+  const cleanedRequested = requestedModel.trim();
+  const envConfigured = (process.env.CLOUDFLARE_TRYON_MODEL || '').trim();
   const defaults = [
-    'gpt-image-1.5',
-    'gpt-image-1-mini',
-    'gpt-image-2.5-flare',
+    'google/nano-banana-3',
+    'black-forest-labs/flux-2-klein-4b',
+    '@cf/black-forest-labs/flux-2-klein-9b',
+    'black-forest-labs/flux-3.1-image',
   ];
 
-  if (!configured) return defaults;
-  return [configured, ...defaults.filter((m) => m !== configured)];
+  const primary =
+    (ALLOWED_MODELS.has(cleanedRequested) ? cleanedRequested : '') ||
+    (ALLOWED_MODELS.has(envConfigured) ? envConfigured : '') ||
+    defaults[0];
+
+  return [primary, ...defaults.filter((m) => m !== primary)];
+}
+
+async function extractCloudflareImageDataUrl(
+  cfRes: Response
+): Promise<string> {
+  const contentType = (cfRes.headers.get('content-type') || '').toLowerCase();
+
+  if (contentType.startsWith('image/')) {
+    const arrayBuf = await cfRes.arrayBuffer();
+    const base64 = Buffer.from(arrayBuf).toString('base64');
+    return `data:${contentType.split(';')[0]};base64,${base64}`;
+  }
+
+  const json = await cfRes.json().catch(() => null);
+  const rawImage =
+    json?.result?.image || json?.image || json?.result?.b64_json || '';
+
+  if (typeof rawImage === 'string' && rawImage.length > 0) {
+    if (
+      rawImage.startsWith('data:image/') ||
+      rawImage.startsWith('http://') ||
+      rawImage.startsWith('https://')
+    ) {
+      return rawImage;
+    }
+    return `data:image/png;base64,${rawImage}`;
+  }
+
+  return '';
 }
 
 export async function POST(req: NextRequest) {
@@ -120,10 +185,15 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const apiKey = process.env.OPENAI_API_KEY;
-  if (!apiKey) {
+  const accountId = process.env.CLOUDFLARE_ACCOUNT_ID;
+  const apiToken = process.env.CLOUDFLARE_API_TOKEN;
+
+  if (!accountId || !apiToken) {
     return NextResponse.json(
-      { error: 'Virtual try-on is not configured on the server yet.' },
+      {
+        error:
+          'Cloudflare AI is not configured yet (missing CLOUDFLARE_ACCOUNT_ID or CLOUDFLARE_API_TOKEN).',
+      },
       { status: 500 }
     );
   }
@@ -134,6 +204,11 @@ export async function POST(req: NextRequest) {
     const productImageUrl = String(formData.get('productImageUrl') || '').trim();
     const productName = String(formData.get('productName') || 'outfit').trim();
     const productCategory = String(formData.get('productCategory') || '').trim();
+    const requestedModel = String(formData.get('model') || '').trim();
+    const requestedResolution = String(formData.get('resolution') || '1K')
+      .trim()
+      .toUpperCase();
+    const resolution = requestedResolution === '2K' ? '2K' : '1K';
 
     if (!(personFile instanceof File)) {
       return NextResponse.json(
@@ -172,10 +247,11 @@ export async function POST(req: NextRequest) {
 
     // Read shopper photo into RAM only (never written to disk or Supabase)
     const personBytes = await personFile.arrayBuffer();
-    const personBlob = new Blob([personBytes], { type: normalizedPersonMime });
+    const personBase64 = Buffer.from(personBytes).toString('base64');
+    const personDataUrl = `data:${normalizedPersonMime};base64,${personBase64}`;
     const personExt = extensionForMime(normalizedPersonMime);
 
-    // Fetch outfit image into RAM and validate supported format
+    // Fetch outfit image into RAM
     const outfitRes = await fetch(productImageUrl);
     if (!outfitRes.ok) {
       return NextResponse.json(
@@ -185,10 +261,20 @@ export async function POST(req: NextRequest) {
     }
 
     const rawOutfitMime = outfitRes.headers.get('content-type') || '';
-    const normalizedOutfitMime = normalizeMimeType(
+    let normalizedOutfitMime = normalizeMimeType(
       rawOutfitMime,
       productImageUrl
     );
+    let outfitBytes = await outfitRes.arrayBuffer();
+
+    // Automatically transcode AVIF outfit images to JPEG in memory if supported
+    if (normalizedOutfitMime === 'image/avif') {
+      const converted = await convertAvifBufferToJpegInMemory(outfitBytes);
+      if (converted) {
+        outfitBytes = converted.bytes;
+        normalizedOutfitMime = converted.mimeType;
+      }
+    }
 
     if (!SUPPORTED_IMAGE_TYPES.has(normalizedOutfitMime)) {
       return NextResponse.json(
@@ -199,65 +285,99 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const outfitBytes = await outfitRes.arrayBuffer();
-    const outfitBlob = new Blob([outfitBytes], { type: normalizedOutfitMime });
     const outfitExt = extensionForMime(normalizedOutfitMime);
 
     const prompt = [
-      `Virtual fashion try-on for Baxi's Vastrawali boutique.`,
-      `The first image is the customer. The second image is the garment (${productName}${productCategory ? `, ${productCategory}` : ''}).`,
-      `Edit the first image so the customer is realistically wearing the outfit shown in the second image.`,
-      `Keep the customer's face, identity, hair, skin tone, pose, and background consistent with the first image, while naturally matching the fabric color, texture, embroidery, and drape of the outfit from the second image.`,
+      `Virtual fashion try-on portrait for Baxi's Vastrawali boutique.`,
+      `Image 1 is the customer. Image 2 is the outfit (${productName}${productCategory ? `, ${productCategory}` : ''}).`,
+      `Show the customer from Image 1 wearing the outfit from Image 2 naturally.`,
+      `Preserve the customer's face, identity, hair, pose, and background while matching fabric texture, color, embroidery, and drape.`,
     ].join(' ');
 
-    const modelsToTry = getCandidateModels();
-    let lastErrorMessage = 'AI try-on generation failed.';
+    const modelsToTry = getCandidateModels(requestedModel);
+    let lastErrorMessage = 'Cloudflare AI try-on generation failed.';
     let lastStatus = 502;
 
     for (const modelId of modelsToTry) {
-      const openaiForm = new FormData();
-      openaiForm.append('model', modelId);
-      openaiForm.append('prompt', prompt);
-      // Pass both reference images in memory; primary image first
-      openaiForm.append('image[]', personBlob, `customer.${personExt}`);
-      openaiForm.append('image[]', outfitBlob, `outfit.${outfitExt}`);
-      openaiForm.append('size', '1024x1536');
-      openaiForm.append('quality', 'medium');
-      openaiForm.append('output_format', 'png');
+      const endpoint = `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(
+        accountId
+      )}/ai/run/${modelId}`;
 
-      if (modelId === 'gpt-image-1.5') {
-        openaiForm.append('input_fidelity', 'high');
-      }
+      let cfRes: Response;
 
-      const openaiRes = await fetch('https://api.openai.com/v1/images/edits', {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${apiKey}`,
-        },
-        body: openaiForm,
-      });
+      if (modelId === 'google/nano-banana-3') {
+        cfRes = await fetch(endpoint, {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${apiToken}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            prompt,
+            image_input: [personDataUrl, productImageUrl],
+            aspect_ratio: '3:4',
+            resolution,
+            output_format: 'png',
+          }),
+        });
+      } else if (modelId === 'black-forest-labs/flux-3.1-image') {
+        cfRes = await fetch(endpoint, {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${apiToken}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            prompt,
+            images: [personDataUrl, productImageUrl],
+            aspect_ratio: '3:4',
+            resolution,
+          }),
+        });
+      } else {
+        const multipart = new FormData();
+        multipart.append('prompt', prompt);
+        multipart.append('width', resolution === '2K' ? '1024' : '768');
+        multipart.append('height', resolution === '2K' ? '1365' : '1024');
+        multipart.append(
+          'input_image_0',
+          new Blob([personBytes], { type: normalizedPersonMime }),
+          `customer.${personExt}`
+        );
+        multipart.append(
+          'input_image_1',
+          new Blob([outfitBytes], { type: normalizedOutfitMime }),
+          `outfit.${outfitExt}`
+        );
 
-      const openaiJson = await openaiRes.json();
-
-      if (!openaiRes.ok) {
-        lastErrorMessage =
-          openaiJson?.error?.message ||
-          `OpenAI image edit failed with model "${modelId}".`;
-        lastStatus = openaiRes.status;
-        continue;
-      }
-
-      const b64 = openaiJson?.data?.[0]?.b64_json;
-      if (b64) {
-        // Return temporary base64 data URL directly; nothing is saved on server or DB
-        return NextResponse.json({
-          modelUsed: modelId,
-          resultDataUrl: `data:image/png;base64,${b64}`,
+        cfRes = await fetch(endpoint, {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${apiToken}`,
+          },
+          body: multipart,
         });
       }
 
-      lastErrorMessage =
-        'No preview image was returned. Try a clearer front-facing photo.';
+      if (!cfRes.ok) {
+        const errJson = await cfRes.json().catch(() => null);
+        lastErrorMessage =
+          errJson?.errors?.[0]?.message ||
+          errJson?.message ||
+          `Cloudflare AI failed for model "${modelId}".`;
+        lastStatus = cfRes.status;
+        continue;
+      }
+
+      const resultDataUrl = await extractCloudflareImageDataUrl(cfRes);
+      if (resultDataUrl) {
+        return NextResponse.json({
+          modelUsed: modelId,
+          resultDataUrl,
+        });
+      }
+
+      lastErrorMessage = `Model "${modelId}" returned no image data.`;
       lastStatus = 422;
     }
 
