@@ -56,6 +56,38 @@ type CartItem = {
   quantity: number;
 };
 
+const CART_STORAGE_KEY = 'baxis_vastrawali_cart_v1';
+
+function readCartFromStorage(): CartItem[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(CART_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (item): item is CartItem =>
+        item &&
+        typeof item.key === 'string' &&
+        item.product &&
+        typeof item.product.id === 'string' &&
+        typeof item.quantity === 'number' &&
+        item.quantity > 0
+    );
+  } catch {
+    return [];
+  }
+}
+
+function writeCartToStorage(items: CartItem[]): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(CART_STORAGE_KEY, JSON.stringify(items));
+  } catch {
+    // Ignore storage quota or privacy-mode errors
+  }
+}
+
 const CATEGORIES = [
   'All',
   'Ethnic Wear',
@@ -182,9 +214,21 @@ export default function Storefront() {
   const [selectedSize, setSelectedSize] = useState('');
   const [selectedColor, setSelectedColor] = useState('');
 
-  // Shopping Bag Drawer State
+  // Shopping Bag Drawer State (hydrated immediately on client mount)
   const [cart, setCart] = useState<CartItem[]>([]);
   const [isCartOpen, setIsCartOpen] = useState(false);
+  const isCartHydrated = useRef(false);
+
+  useEffect(() => {
+    const initialCart = readCartFromStorage();
+    setCart(initialCart);
+    isCartHydrated.current = true;
+  }, []);
+
+  useEffect(() => {
+    if (!isCartHydrated.current) return;
+    writeCartToStorage(cart);
+  }, [cart]);
 
   useEffect(() => {
     async function loadStorefrontData() {
@@ -260,7 +304,6 @@ export default function Storefront() {
     }
   }
 
-  // Auto-scroll Desktop Single Card
   useEffect(() => {
     if (isDesktopPaused) return;
     const timer = setInterval(() => {
@@ -270,7 +313,6 @@ export default function Storefront() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isDesktopPaused, desktopActiveIdx, desktopCards.length]);
 
-  // Auto-scroll Mobile Cards
   useEffect(() => {
     if (isMobilePaused) return;
     const timer = setInterval(() => {
@@ -293,7 +335,7 @@ export default function Storefront() {
     const track = mobileTrackRef.current;
     if (!track || track.children.length === 0) return;
     const firstChild = track.children[0] as HTMLElement;
-    const step = firstChild.offsetWidth + 12; // card width + gap-3 (12px)
+    const step = firstChild.offsetWidth + 12;
     if (step <= 0) return;
     const idx = Math.round(track.scrollLeft / step);
     if (idx >= 0 && idx < mobileCards.length && idx !== mobileActiveIdx) {
@@ -365,27 +407,35 @@ export default function Storefront() {
     const key = `${product.id}-${size}-${color}`;
     setCart((prev) => {
       const existing = prev.find((item) => item.key === key);
-      if (existing) {
-        return prev.map((item) =>
-          item.key === key ? { ...item, quantity: item.quantity + 1 } : item
-        );
-      }
-      return [...prev, { key, product, size, color, quantity: 1 }];
+      const next = existing
+        ? prev.map((item) =>
+            item.key === key ? { ...item, quantity: item.quantity + 1 } : item
+          )
+        : [...prev, { key, product, size, color, quantity: 1 }];
+      writeCartToStorage(next);
+      return next;
     });
     setActiveProduct(null);
     setIsCartOpen(true);
   }
 
   function updateCartQty(key: string, delta: number) {
-    setCart((prev) =>
-      prev
+    setCart((prev) => {
+      const next = prev
         .map((item) =>
           item.key === key
             ? { ...item, quantity: Math.max(0, item.quantity + delta) }
             : item
         )
-        .filter((item) => item.quantity > 0)
-    );
+        .filter((item) => item.quantity > 0);
+      writeCartToStorage(next);
+      return next;
+    });
+  }
+
+  function clearCart() {
+    setCart([]);
+    writeCartToStorage([]);
   }
 
   function buildSingleProductWhatsAppUrl(
@@ -546,7 +596,7 @@ export default function Storefront() {
                 setSelectedCategory(banner.target_category || 'All');
                 setOnlyBestsellers(Boolean(banner.only_bestsellers));
               }}
-              className="relative w-[84vw] max-w-[340px] aspect-[16/9] shrink-0 snap-start rounded-2xl overflow-hidden border border-stone-200 bg-stone-900 shadow-sm block"
+              className="relative w-[88vw] max-w-[360px] aspect-[21/10] shrink-0 snap-start rounded-2xl overflow-hidden border border-stone-200 bg-stone-900 shadow-sm block"
             >
               <img
                 src={banner.image_url}
@@ -565,7 +615,7 @@ export default function Storefront() {
         onMouseLeave={() => setIsDesktopPaused(false)}
         className="hidden md:block bg-stone-100 border-b border-stone-200 py-5"
       >
-        <div className="max-w-8xl mx-auto px-6">
+        <div className="max-w-6xl mx-auto px-6">
           <div className="relative rounded-2xl overflow-hidden border border-stone-200 bg-stone-900 shadow-sm">
             <div
               ref={desktopTrackRef}
@@ -580,7 +630,7 @@ export default function Storefront() {
                     setSelectedCategory(banner.target_category || 'All');
                     setOnlyBestsellers(Boolean(banner.only_bestsellers));
                   }}
-                  className="relative w-full aspect-[21/9] shrink-0 snap-start block"
+                  className="relative w-full aspect-[24/9] shrink-0 snap-start block"
                 >
                   <img
                     src={banner.image_url}
@@ -1192,7 +1242,7 @@ export default function Storefront() {
             </div>
 
             {cart.length > 0 && (
-              <div className="pt-4 border-t border-stone-200 space-y-3">
+              <div className="pt-4 border-t border-stone-200 space-y-2.5">
                 <div className="flex items-center justify-between text-base font-bold">
                   <span>Estimated Total</span>
                   <span>₹{cartTotal.toLocaleString('en-IN')}</span>
@@ -1206,6 +1256,13 @@ export default function Storefront() {
                   <MessageCircle className="w-4 h-4" />
                   <span>Send Order on WhatsApp</span>
                 </a>
+                <button
+                  type="button"
+                  onClick={clearCart}
+                  className="w-full text-xs font-semibold text-stone-500 hover:text-red-600 py-1.5 transition cursor-pointer"
+                >
+                  Clear Shopping Bag
+                </button>
               </div>
             )}
           </div>
