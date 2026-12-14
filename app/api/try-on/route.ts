@@ -213,6 +213,9 @@ export async function POST(req: NextRequest) {
     const productImageUrl = String(formData.get('productImageUrl') || '').trim();
     const productName = String(formData.get('productName') || 'outfit').trim();
     const productCategory = String(formData.get('productCategory') || '').trim();
+    const productDescription = String(
+      formData.get('productDescription') || ''
+    ).trim();
     const requestedModel = String(formData.get('model') || '').trim();
     const requestedResolution = String(formData.get('resolution') || '1K')
       .trim()
@@ -276,6 +279,7 @@ export async function POST(req: NextRequest) {
     );
     let outfitBytes = await outfitRes.arrayBuffer();
 
+    // Automatically convert AVIF product images to JPEG in RAM
     if (normalizedOutfitMime === 'image/avif') {
       const converted = await convertAvifBufferToJpegInMemory(outfitBytes);
       if (converted) {
@@ -295,11 +299,22 @@ export async function POST(req: NextRequest) {
 
     const outfitExt = extensionForMime(normalizedOutfitMime);
 
+    const outfitDetails = [
+      productName,
+      productCategory ? `(${productCategory})` : '',
+      productDescription ? `- ${productDescription.slice(0, 180)}` : '',
+    ]
+      .filter(Boolean)
+      .join(' ');
+
     const prompt = [
-      `Virtual fashion try-on portrait for Baxi's Vastrawali boutique.`,
-      `Image 1 is the customer. Image 2 is the outfit (${productName}${productCategory ? `, ${productCategory}` : ''}).`,
-      `Show the customer from Image 1 wearing the outfit from Image 2 naturally.`,
-      `Preserve the customer's face, identity, hair, pose, and background while matching fabric texture, color, embroidery, and drape.`,
+      `STRICT VIRTUAL TRY-ON PHOTO EDIT for Baxi's Vastrawali.`,
+      `Image 1 is the customer photo (base image). Image 2 is the exact boutique garment to wear: ${outfitDetails}.`,
+      `TASK: Dress the person in Image 1 with the exact garment from Image 2.`,
+      `DO NOT CHANGE THE POSE: Keep the exact head angle, body posture, arm/hand positions, framing, and camera perspective from Image 1.`,
+      `DO NOT CHANGE THE BACKGROUND: Keep the exact original background, walls, objects, and ambient lighting from Image 1 untouched—do not add or invent any new background.`,
+      `DO NOT CHANGE THE IDENTITY: Preserve the person's exact face, facial features, skin tone, hair, and expression from Image 1.`,
+      `EXACT GARMENT & COLOR MATCH: Copy the exact garment color, shade, pattern, print, embroidery, neckline, sleeves, and drape from Image 2 without shifting hues, brightness, or fabric design. Realistic natural clothing folds only.`,
     ].join(' ');
 
     const modelsToTry = getCandidateModels(requestedModel);

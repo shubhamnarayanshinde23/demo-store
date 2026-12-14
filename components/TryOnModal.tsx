@@ -10,7 +10,6 @@ import {
   RefreshCw,
   ShoppingBag,
   MessageCircle,
-  Cpu,
   Download,
 } from 'lucide-react';
 
@@ -20,30 +19,6 @@ type TryOnModalProps = {
   onAddToBag: (product: Product) => void;
   whatsappUrl: string;
 };
-
-type CloudflareModelOption = {
-  id: string;
-  label: string;
-};
-
-const CLOUDFLARE_MODELS: CloudflareModelOption[] = [
-  {
-    id: 'google/nano-banana-3',
-    label: 'Google Nano Banana 3 (Multi-Image Edit)',
-  },
-  {
-    id: 'black-forest-labs/flux-2-klein-4b',
-    label: 'FLUX.2 Klein 4B (Fast)',
-  },
-  {
-    id: '@cf/black-forest-labs/flux-2-klein-9b',
-    label: 'FLUX.2 Klein 9B (Balanced)',
-  },
-  {
-    id: 'black-forest-labs/flux-3.1-image',
-    label: 'FLUX 3.1 Image',
-  },
-];
 
 const MAX_DIMENSION = 1280;
 const TARGET_MAX_BYTES = Math.floor(5.5 * 1024 * 1024); // Stay safely under 6 MB server cap
@@ -125,32 +100,24 @@ export default function TryOnModal({
   onAddToBag,
   whatsappUrl,
 }: TryOnModalProps) {
-  const [selectedModel, setSelectedModel] = useState<string>(
-    CLOUDFLARE_MODELS[0].id
-  );
-  const [resolution, setResolution] = useState<'1K' | '2K'>('1K');
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [localPreviewUrl, setLocalPreviewUrl] = useState<string>('');
   const [aiResultUrl, setAiResultUrl] = useState<string>('');
-  const [modelUsed, setModelUsed] = useState<string>('');
   const [preparingPhoto, setPreparingPhoto] = useState(false);
   const [generating, setGenerating] = useState(false);
   const [downloading, setDownloading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
 
-  // Revoke temporary object URL when preview URL changes or unmounts
   useEffect(() => {
     return () => {
       if (localPreviewUrl) URL.revokeObjectURL(localPreviewUrl);
     };
   }, [localPreviewUrl]);
 
-  // Reset session state whenever modal opens for a different product
   useEffect(() => {
     setSelectedFile(null);
     setLocalPreviewUrl('');
     setAiResultUrl('');
-    setModelUsed('');
     setErrorMsg('');
     setPreparingPhoto(false);
     setGenerating(false);
@@ -166,7 +133,6 @@ export default function TryOnModal({
 
     setErrorMsg('');
     setAiResultUrl('');
-    setModelUsed('');
     setPreparingPhoto(true);
 
     try {
@@ -185,7 +151,6 @@ export default function TryOnModal({
     if (!selectedFile || !product || generating || preparingPhoto) return;
     setGenerating(true);
     setErrorMsg('');
-    setModelUsed('');
 
     try {
       const formData = new FormData();
@@ -193,8 +158,7 @@ export default function TryOnModal({
       formData.append('productImageUrl', product.images[0] || '');
       formData.append('productName', product.name);
       formData.append('productCategory', product.category);
-      formData.append('model', selectedModel);
-      formData.append('resolution', resolution);
+      formData.append('productDescription', product.description || '');
 
       const res = await fetch('/api/try-on', {
         method: 'POST',
@@ -208,7 +172,6 @@ export default function TryOnModal({
       }
 
       setAiResultUrl(json.resultDataUrl || '');
-      setModelUsed(typeof json.modelUsed === 'string' ? json.modelUsed : '');
     } catch {
       setErrorMsg('Network error while connecting to AI Try-On.');
     } finally {
@@ -248,7 +211,6 @@ export default function TryOnModal({
     setSelectedFile(null);
     setLocalPreviewUrl('');
     setAiResultUrl('');
-    setModelUsed('');
     setErrorMsg('');
     setDownloading(false);
     onClose();
@@ -294,40 +256,6 @@ export default function TryOnModal({
           </span>
         </div>
 
-        {/* Model & Resolution Controls */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 bg-stone-50 p-3 rounded-xl border border-stone-200">
-          <div className="sm:col-span-2">
-            <label className="block text-[11px] font-bold uppercase text-stone-500 mb-1">
-              Cloudflare AI Model
-            </label>
-            <select
-              value={selectedModel}
-              onChange={(e) => setSelectedModel(e.target.value)}
-              className="w-full rounded-lg border border-stone-300 bg-white px-2.5 py-2 text-xs sm:text-sm font-medium text-stone-800"
-            >
-              {CLOUDFLARE_MODELS.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.label}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div>
-            <label className="block text-[11px] font-bold uppercase text-stone-500 mb-1">
-              Resolution
-            </label>
-            <select
-              value={resolution}
-              onChange={(e) => setResolution(e.target.value as '1K' | '2K')}
-              className="w-full rounded-lg border border-stone-300 bg-white px-2.5 py-2 text-xs sm:text-sm font-medium text-stone-800"
-            >
-              <option value="1K">1K (Fast)</option>
-              <option value="2K">2K (Detailed)</option>
-            </select>
-          </div>
-        </div>
-
         {/* Comparison Grid */}
         <div className="grid grid-cols-2 gap-3 sm:gap-4">
           {/* Selected Outfit */}
@@ -346,17 +274,9 @@ export default function TryOnModal({
 
           {/* Shopper Photo / AI Result */}
           <div className="space-y-1.5">
-            <div className="flex items-center justify-between gap-1.5 flex-wrap">
-              <p className="text-[11px] font-bold uppercase text-stone-500">
-                {aiResultUrl ? 'AI Try-On Preview' : 'Your Photo'}
-              </p>
-              {aiResultUrl && modelUsed && (
-                <span className="inline-flex items-center gap-1 text-[10px] font-mono font-semibold text-stone-700 bg-stone-100 border border-stone-200 px-2 py-0.5 rounded-full">
-                  <Cpu className="w-3 h-3 text-amber-700 shrink-0" />
-                  <span>{modelUsed}</span>
-                </span>
-              )}
-            </div>
+            <p className="text-[11px] font-bold uppercase text-stone-500">
+              {aiResultUrl ? 'AI Try-On Preview' : 'Your Photo'}
+            </p>
             <div className="aspect-[3/4] rounded-xl overflow-hidden bg-stone-100 border-2 border-dashed border-stone-300 flex flex-col items-center justify-center relative">
               {aiResultUrl ? (
                 <img
