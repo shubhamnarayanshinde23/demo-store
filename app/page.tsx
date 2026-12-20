@@ -506,11 +506,18 @@ export default function Storefront() {
               <span>Instagram</span>
             </a>
             <a
-              href="tel:08312423878"
+              href="tel:9741441303"
               className="inline-flex items-center gap-1.5 hover:text-amber-300 transition"
             >
               <Phone className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-              <span>0831 242 3878</span>
+              <span>9741441303</span>
+            </a>
+             <a
+              href="tel:9844232009"
+              className="inline-flex items-center gap-1.5 hover:text-amber-300 transition"
+            >
+              <Phone className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+              <span>9844232009</span>
             </a>
           </div>
         </div>
